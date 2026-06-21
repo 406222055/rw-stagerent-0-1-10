@@ -500,13 +500,15 @@ func (a *App) extendLocked(index int, req ExtendRequest) ([]ConflictOrder, error
 	if err != nil {
 		return nil, errors.New("新结束日期格式不正确")
 	}
-	if !newEnd.After(oldEnd) {
-		return nil, errors.New("新结束日期必须晚于原结束日期")
+	if newEnd.Before(oldEnd) {
+		return nil, errors.New("新结束日期不能早于原结束日期")
 	}
-	extendedStart := oldEnd.AddDate(0, 0, 1)
-	conflicts := a.checkConflictsLocked(order, extendedStart, newEnd)
-	if len(conflicts) > 0 {
-		return conflicts, errors.New("延长时段与其他订单存在设备冲突")
+	if newEnd.After(oldEnd) {
+		extendedStart := oldEnd.AddDate(0, 0, 1)
+		conflicts := a.checkConflictsLocked(order, extendedStart, newEnd)
+		if len(conflicts) > 0 {
+			return conflicts, errors.New("延长时段与其他订单存在设备冲突")
+		}
 	}
 	order.EndDate = req.NewEndDate
 	order.UpdatedAt = time.Now().Format(time.RFC3339)

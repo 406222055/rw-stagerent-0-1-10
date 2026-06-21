@@ -205,7 +205,7 @@ async function extendRent(id) {
   }
   const defaultEnd = new Date(order.endDate);
   defaultEnd.setDate(defaultEnd.getDate() + 3);
-  const newEndDate = prompt("新的结束日期（必须晚于原结束日期 " + order.endDate + "）", defaultEnd.toISOString().slice(0, 10));
+  const newEndDate = prompt("新的结束日期（不能早于原结束日期 " + order.endDate + "）", defaultEnd.toISOString().slice(0, 10));
   if (!newEndDate) return;
   const reason = prompt("延长原因", "活动延期");
   if (reason === null) return;

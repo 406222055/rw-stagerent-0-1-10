@@ -12,3 +12,5 @@
 2026/06/21 14:46:27 stage-rent listening on http://127.0.0.1:3417
 2026/06/21 14:46:27 listen tcp 127.0.0.1:3417: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
 2026/06/21 14:47:34 stage-rent listening on http://127.0.0.1:3418
+2026/06/21 14:57:24 stage-rent listening on http://127.0.0.1:3417
+2026/06/21 14:58:57 stage-rent listening on http://127.0.0.1:3417
