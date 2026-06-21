@@ -56,11 +56,36 @@
           "quantity": 4
         }
       ],
-      "charges": null,
+      "charges": [
+        {
+          "label": "设备租金",
+          "amount": 4080
+        },
+        {
+          "label": "运输费",
+          "amount": 800
+        },
+        {
+          "label": "搭建费",
+          "amount": 1500
+        },
+        {
+          "label": "损耗扣款",
+          "amount": 0
+        },
+        {
+          "label": "逾期费",
+          "amount": 0
+        },
+        {
+          "label": "优惠减免",
+          "amount": -300
+        }
+      ],
       "damageFee": 0,
       "overdueFee": 0,
       "refundAmount": 0,
-      "payableAmount": 0,
+      "payableAmount": 6080,
       "cancelFee": 0,
       "settlementNote": "",
       "events": [
@@ -99,11 +124,36 @@
           "quantity": 8
         }
       ],
-      "charges": null,
+      "charges": [
+        {
+          "label": "设备租金",
+          "amount": 4860
+        },
+        {
+          "label": "运输费",
+          "amount": 1200
+        },
+        {
+          "label": "搭建费",
+          "amount": 2600
+        },
+        {
+          "label": "损耗扣款",
+          "amount": 900
+        },
+        {
+          "label": "逾期费",
+          "amount": 0
+        },
+        {
+          "label": "优惠减免",
+          "amount": -0
+        }
+      ],
       "damageFee": 900,
       "overdueFee": 0,
       "refundAmount": 0,
-      "payableAmount": 0,
+      "payableAmount": 9560,
       "cancelFee": 0,
       "settlementNote": "",
       "events": [

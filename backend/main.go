@@ -119,6 +119,19 @@ type CancelRequest struct {
 	Fee    float64 `json:"fee"`
 }
 
+type ExtendRequest struct {
+	NewEndDate string `json:"newEndDate"`
+	Reason     string `json:"reason"`
+}
+
+type ConflictOrder struct {
+	ID         string   `json:"id"`
+	ClientName string   `json:"clientName"`
+	StartDate  string   `json:"startDate"`
+	EndDate    string   `json:"endDate"`
+	Conflicts  []string `json:"conflicts"`
+}
+
 type Dashboard struct {
 	ActiveOrders int     `json:"activeOrders"`
 	ToSettle     int     `json:"toSettle"`
@@ -308,6 +321,20 @@ func (a *App) handleOrderAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = a.cancelLocked(index, req)
+	case "extend":
+		var req ExtendRequest
+		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
+			writeError(w, http.StatusBadRequest, "请求格式不正确")
+			return
+		}
+		var conflicts []ConflictOrder
+		conflicts, err = a.extendLocked(index, req)
+		if err != nil && len(conflicts) > 0 {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": err.Error(), "conflicts": conflicts})
+			return
+		}
 	default:
 		writeError(w, http.StatusNotFound, "订单操作不存在")
 		return
@@ -458,6 +485,84 @@ func (a *App) cancelLocked(index int, req CancelRequest) error {
 	}
 	a.updateStatusLocked(order, StatusCanceled, "取消订单", note)
 	return a.saveLocked()
+}
+
+func (a *App) extendLocked(index int, req ExtendRequest) ([]ConflictOrder, error) {
+	order := &a.data.Orders[index]
+	if order.Status != StatusOutbound {
+		return nil, errors.New("只有已出库订单可以延长租期")
+	}
+	oldEnd, err := time.Parse("2006-01-02", order.EndDate)
+	if err != nil {
+		return nil, errors.New("原结束日期格式不正确")
+	}
+	newEnd, err := time.Parse("2006-01-02", req.NewEndDate)
+	if err != nil {
+		return nil, errors.New("新结束日期格式不正确")
+	}
+	if !newEnd.After(oldEnd) {
+		return nil, errors.New("新结束日期必须晚于原结束日期")
+	}
+	extendedStart := oldEnd.AddDate(0, 0, 1)
+	conflicts := a.checkConflictsLocked(order, extendedStart, newEnd)
+	if len(conflicts) > 0 {
+		return conflicts, errors.New("延长时段与其他订单存在设备冲突")
+	}
+	order.EndDate = req.NewEndDate
+	order.UpdatedAt = time.Now().Format(time.RFC3339)
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		reason = "客户申请延长租期"
+	}
+	note := fmt.Sprintf("租期延长至 %s，原因：%s", req.NewEndDate, reason)
+	order.Events = append(order.Events, Event{At: order.UpdatedAt, Action: "租期延长", Note: note})
+	a.recalculateOrderLocked(order)
+	if err := a.saveLocked(); err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+func (a *App) checkConflictsLocked(currentOrder *Order, extendedStart, extendedEnd time.Time) []ConflictOrder {
+	var conflicts []ConflictOrder
+	for i := range a.data.Orders {
+		other := &a.data.Orders[i]
+		if other.ID == currentOrder.ID {
+			continue
+		}
+		if other.Status != StatusReserved && other.Status != StatusOutbound {
+			continue
+		}
+		otherStart, _ := time.Parse("2006-01-02", other.StartDate)
+		otherEnd, _ := time.Parse("2006-01-02", other.EndDate)
+		if extendedEnd.Before(otherStart) || extendedStart.After(otherEnd) {
+			continue
+		}
+		var conflictItems []string
+		for _, currLine := range currentOrder.Lines {
+			for _, otherLine := range other.Lines {
+				if currLine.EquipmentID == otherLine.EquipmentID {
+					eq := a.findEquipmentLocked(currLine.EquipmentID)
+					eqName := currLine.EquipmentID
+					if eq != nil {
+						eqName = eq.Name
+					}
+					conflictItems = append(conflictItems, fmt.Sprintf("%s × %d", eqName, currLine.Quantity))
+					break
+				}
+			}
+		}
+		if len(conflictItems) > 0 {
+			conflicts = append(conflicts, ConflictOrder{
+				ID:         other.ID,
+				ClientName: other.ClientName,
+				StartDate:  other.StartDate,
+				EndDate:    other.EndDate,
+				Conflicts:  conflictItems,
+			})
+		}
+	}
+	return conflicts
 }
 
 func (a *App) recalculateAllLocked() {

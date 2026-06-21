@@ -100,6 +100,7 @@ function renderActions(order) {
   }
   if (order.status === "outbound") {
     actions.push(`<button class="secondary" onclick="returnOrder('${order.id}')">登记归还</button>`);
+    actions.push(`<button class="secondary" onclick="extendRent('${order.id}')">延长租期</button>`);
     actions.push(`<button class="danger" onclick="cancelOrder('${order.id}')">取消并回滚库存</button>`);
   }
   if (order.status === "returned") {
@@ -114,29 +115,37 @@ async function createOrder(event) {
   const lines = [...document.querySelectorAll("[data-equipment]")]
     .map(input => ({ equipmentId: input.dataset.equipment, quantity: Number(input.value) }))
     .filter(line => line.quantity > 0);
-  await request("/api/orders", {
-    method: "POST",
-    body: JSON.stringify({
-      clientName: form.get("clientName"),
-      eventName: form.get("eventName"),
-      startDate: form.get("startDate"),
-      endDate: form.get("endDate"),
-      deposit: Number(form.get("deposit")),
-      transportFee: Number(form.get("transportFee")),
-      setupFee: Number(form.get("setupFee")),
-      discount: Number(form.get("discount")),
-      lines,
-    }),
-  });
-  toast("订单已创建，刷新后仍会保留。");
-  event.currentTarget.reset();
-  loadOverview();
+  try {
+    await request("/api/orders", {
+      method: "POST",
+      body: JSON.stringify({
+        clientName: form.get("clientName"),
+        eventName: form.get("eventName"),
+        startDate: form.get("startDate"),
+        endDate: form.get("endDate"),
+        deposit: Number(form.get("deposit")),
+        transportFee: Number(form.get("transportFee")),
+        setupFee: Number(form.get("setupFee")),
+        discount: Number(form.get("discount")),
+        lines,
+      }),
+    });
+    toast("订单已创建，刷新后仍会保留。");
+    event.currentTarget.reset();
+    loadOverview();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function outbound(id) {
-  await request(`/api/orders/${id}/outbound`, { method: "POST" });
-  toast("已出库，库存已扣减。");
-  loadOverview();
+  try {
+    await request(`/api/orders/${id}/outbound`, { method: "POST" });
+    toast("已出库，库存已扣减。");
+    loadOverview();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function returnOrder(id) {
@@ -149,27 +158,76 @@ async function returnOrder(id) {
     if (quantity > 0) damaged.push({ equipmentId: line.equipmentId, quantity });
   }
   const actualReturn = prompt("实际归还日期，晚于结束日期会产生逾期费", new Date().toISOString().slice(0, 10));
-  await request(`/api/orders/${id}/return`, {
-    method: "POST",
-    body: JSON.stringify({ damagedItems: damaged, actualReturn, note: "前端登记归还" }),
-  });
-  toast("归还已登记，库存已恢复并重算损耗/逾期。");
-  loadOverview();
+  try {
+    await request(`/api/orders/${id}/return`, {
+      method: "POST",
+      body: JSON.stringify({ damagedItems: damaged, actualReturn, note: "前端登记归还" }),
+    });
+    toast("归还已登记，库存已恢复并重算损耗/逾期。");
+    loadOverview();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function settleOrder(id) {
   const note = prompt("结算备注", "财务确认应收和押金退还");
-  await request(`/api/orders/${id}/settle`, { method: "POST", body: JSON.stringify({ note }) });
-  toast("订单已结算。");
-  loadOverview();
+  try {
+    await request(`/api/orders/${id}/settle`, { method: "POST", body: JSON.stringify({ note }) });
+    toast("订单已结算。");
+    loadOverview();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function cancelOrder(id) {
   const fee = Number(prompt("取消费，不能超过押金", "300") || 0);
   const reason = prompt("取消原因", "客户调整活动计划");
-  await request(`/api/orders/${id}/cancel`, { method: "POST", body: JSON.stringify({ fee, reason }) });
-  toast("订单已取消，已出库订单会恢复库存。");
-  loadOverview();
+  try {
+    await request(`/api/orders/${id}/cancel`, { method: "POST", body: JSON.stringify({ fee, reason }) });
+    toast("订单已取消，已出库订单会恢复库存。");
+    loadOverview();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function extendRent(id) {
+  const order = state.orders.find(item => item.id === id);
+  if (!order) {
+    toast("订单不存在");
+    return;
+  }
+  if (order.status !== "outbound") {
+    toast("只有已出库订单可以延长租期");
+    return;
+  }
+  const defaultEnd = new Date(order.endDate);
+  defaultEnd.setDate(defaultEnd.getDate() + 3);
+  const newEndDate = prompt("新的结束日期（必须晚于原结束日期 " + order.endDate + "）", defaultEnd.toISOString().slice(0, 10));
+  if (!newEndDate) return;
+  const reason = prompt("延长原因", "活动延期");
+  if (reason === null) return;
+  try {
+    await request(`/api/orders/${id}/extend`, {
+      method: "POST",
+      body: JSON.stringify({ newEndDate, reason }),
+    });
+    toast("租期已延长，费用已重新计算。");
+    loadOverview();
+  } catch (e) {
+    if (e.status === 409 && e.data && e.data.conflicts) {
+      const conflictList = e.data.conflicts.map(c => `
+        • ${c.id}（${c.clientName}）
+          租期：${c.startDate} 至 ${c.endDate}
+          冲突设备：${c.conflicts.join("、")}
+      `).join("\n");
+      alert("无法延长租期，存在设备冲突：\n\n" + e.data.error + "\n\n" + conflictList);
+    } else {
+      toast(e.message);
+    }
+  }
 }
 
 async function request(url, options = {}) {
@@ -179,8 +237,10 @@ async function request(url, options = {}) {
   });
   const data = await response.json();
   if (!response.ok) {
-    toast(data.error || "请求失败");
-    throw new Error(data.error || "request failed");
+    const error = new Error(data.error || "请求失败");
+    error.status = response.status;
+    error.data = data;
+    throw error;
   }
   return data;
 }
